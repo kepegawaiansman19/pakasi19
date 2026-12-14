@@ -1,0 +1,836 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>E-PAKASI - Sistem Transaksi & Inventori</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script>
+        tailwind = {
+            config: {
+                theme: {
+                    extend: {
+                        colors: { brand: '#10b981' }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #f3f4f6; color: #111827; }
+        .bento-card { background: white; border-radius: 1.5rem; padding: 1.5rem; box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.05); transition: transform 0.2s ease; }
+        .nav-item.active { background-color: #10b981; color: white; border-radius: 9999px; }
+        .pill-filter.active { background-color: #1f2937; color: white; }
+        .hide-scroll::-webkit-scrollbar { display: none; }
+        
+        .modal-overlay { background: rgba(0,0,0,0.4); backdrop-filter: blur(4px); transition: all 0.2s; opacity: 0; pointer-events: none; z-index: 999;}
+        .modal-overlay.show { opacity: 1; pointer-events: auto;}
+        .modal-content { transform: scale(0.95); transition: all 0.2s ease-out; }
+        .modal-overlay.show .modal-content { transform: scale(1); }
+        
+        #toast { transition: all 0.3s ease; transform: translateY(-100%); opacity: 0; pointer-events: none; }
+        #toast.show { transform: translateY(0); opacity: 1; pointer-events: auto;}
+
+        /* Error Banner */
+        #error-banner { transition: all 0.3s; transform: translateY(-100%); opacity: 0; }
+        #error-banner.show { transform: translateY(0); opacity: 1; }
+    </style>
+</head>
+<body class="antialiased h-screen flex flex-col overflow-hidden">
+
+    <!-- Loading Screen -->
+    <div id="loading-screen" class="fixed inset-0 z-[100] bg-white flex flex-col items-center justify-center transition-opacity duration-500">
+        <div class="animate-spin rounded-full h-16 w-16 border-t-4 border-b-4 border-emerald-500 mb-4"></div>
+        <h2 class="text-xl font-semibold text-gray-700 animate-pulse">Memuat Database E-PAKASI...</h2>
+        <p class="text-sm text-gray-500 mt-2">Mohon tunggu, sedang menyinkronkan data.</p>
+        <div id="error-banner" class="mt-6 bg-red-100 text-red-700 p-4 rounded-xl max-w-md text-center hidden">
+            <p class="font-bold mb-1">Gagal Menarik Data</p>
+            <p class="text-xs" id="error-message">Terdapat kesalahan format pada spreadsheet.</p>
+        </div>
+    </div>
+
+    <div id="app-content" class="flex-1 flex flex-col w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 h-full opacity-0 hidden transition-opacity duration-500">
+        
+        <header class="flex flex-col xl:flex-row justify-between items-center mb-8 gap-4 shrink-0">
+            <div class="flex items-center gap-2">
+                <div class="w-8 h-8 bg-emerald-100 rounded-lg flex items-center justify-center text-emerald-600 font-bold">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"></path></svg>
+                </div>
+                <h1 class="text-xl font-bold tracking-tight">E-PAKASI</h1>
+            </div>
+            
+            <nav class="flex space-x-1 bg-white p-1 rounded-full shadow-sm text-sm font-medium overflow-x-auto hide-scroll w-full xl:w-auto">
+                <button onclick="switchTab('overview')" id="tab-overview" class="nav-item active px-4 py-2 flex-shrink-0">Overview</button>
+                <button onclick="switchTab('input')" id="tab-input" class="nav-item px-4 py-2 text-gray-600 flex-shrink-0">Input Kasir</button>
+                <button onclick="switchTab('activity')" id="tab-activity" class="nav-item px-4 py-2 text-gray-600 flex-shrink-0">Activity</button>
+                <button onclick="switchTab('manage')" id="tab-manage" class="nav-item px-4 py-2 text-gray-600 flex-shrink-0">Manage Data</button>
+                <button onclick="switchTab('stock')" id="tab-stock" class="nav-item px-4 py-2 text-gray-600 flex-shrink-0">Distribusi Stok</button>
+                
+                <!-- Restricted Tabs -->
+                <button onclick="switchTab('items')" id="tab-items" class="nav-item px-4 py-2 text-gray-600 flex-shrink-0 flex items-center gap-1">
+                    Items <svg class="w-3 h-3 text-gray-400 lock-icon" fill="currentColor" viewBox="0 0 20 20"><path d="M5 9V7a5 5 0 0110 0v2a2 2 0 012 2v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5a2 2 0 012-2zm8-2v2H7V7a3 3 0 016 0z" clip-rule="evenodd" fill-rule="evenodd"></path></svg>
+                </button>
+                <button onclick="switchTab('profit')" id="tab-profit" class="nav-item px-4 py-2 text-gray-600 flex-shrink-0 flex items-center gap-1">
+                    Profit <svg class="w-3 h-3 text-gray-400 lock-icon" fill="currentColor" viewBox="0 0 20 20"><path d="M5 9V7a5 5 0 0110 0v2a2 2 0 012 2v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5a2 2 0 012-2zm8-2v2H7V7a3 3 0 016 0z" clip-rule="evenodd" fill-rule="evenodd"></path></svg>
+                </button>
+                <button onclick="switchTab('kas')" id="tab-kas" class="nav-item px-4 py-2 text-gray-600 flex-shrink-0 flex items-center gap-1">
+                    Kas Pihak 3 <svg class="w-3 h-3 text-gray-400 lock-icon" fill="currentColor" viewBox="0 0 20 20"><path d="M5 9V7a5 5 0 0110 0v2a2 2 0 012 2v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5a2 2 0 012-2zm8-2v2H7V7a3 3 0 016 0z" clip-rule="evenodd" fill-rule="evenodd"></path></svg>
+                </button>
+            </nav>
+
+            <div class="flex items-center gap-3">
+                <div class="px-4 py-2 bg-gray-900 text-white text-sm font-medium rounded-full flex items-center gap-2">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"></path></svg> Admin
+                </div>
+            </div>
+        </header>
+
+        <main class="flex-1 overflow-y-auto hide-scroll pb-10">
+            
+            <div id="view-overview" class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <!-- Progress 3 Status Bar -->
+                <div class="bento-card md:col-span-1 flex flex-col border border-gray-100 p-6 shadow-sm">
+                    <h3 class="font-bold text-gray-800 text-sm mb-4 border-b pb-2">Status Pelunasan Siswa</h3>
+                    
+                    <div class="space-y-4 w-full">
+                        <div>
+                            <div class="flex justify-between text-xs font-bold mb-1"><span class="text-emerald-700">LUNAS ATRIBUT</span><span id="dash-txt-lunas" class="text-emerald-600">0%</span></div>
+                            <div class="w-full bg-gray-100 rounded-full h-2.5"><div id="dash-bar-lunas" class="bg-emerald-500 h-2.5 rounded-full transition-all duration-1000" style="width: 0%"></div></div>
+                            <p id="dash-val-lunas" class="text-[10px] text-gray-500 mt-1 font-medium">0 Siswa</p>
+                        </div>
+                        <div>
+                            <div class="flex justify-between text-xs font-bold mb-1"><span class="text-orange-600">SUDAH DP / NYICIL</span><span id="dash-txt-dp" class="text-orange-500">0%</span></div>
+                            <div class="w-full bg-gray-100 rounded-full h-2.5"><div id="dash-bar-dp" class="bg-orange-400 h-2.5 rounded-full transition-all duration-1000" style="width: 0%"></div></div>
+                            <p id="dash-val-dp" class="text-[10px] text-gray-500 mt-1 font-medium">0 Siswa</p>
+                        </div>
+                        <div>
+                            <div class="flex justify-between text-xs font-bold mb-1"><span class="text-red-600">BELUM BAYAR (Rp0)</span><span id="dash-txt-belum" class="text-red-500">0%</span></div>
+                            <div class="w-full bg-gray-100 rounded-full h-2.5"><div id="dash-bar-belum" class="bg-red-500 h-2.5 rounded-full transition-all duration-1000" style="width: 0%"></div></div>
+                            <p id="dash-val-belum" class="text-[10px] text-gray-500 mt-1 font-medium">0 Siswa</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="bento-card md:col-span-2 flex flex-col relative overflow-hidden bg-white border border-gray-100">
+                    <div class="flex justify-between items-start z-10 mb-2">
+                        <div>
+                            <h3 class="font-semibold text-gray-600 text-sm">Total Pemasukan Atribut (Kasir)</h3>
+                            <h2 id="dash-total-atr" class="text-3xl font-black text-gray-900 mt-1">Rp 0</h2>
+                            <div class="flex items-center gap-3 mt-2">
+                                <span id="dash-uang-lunas" class="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-100">Lunas: Rp 0</span>
+                                <span id="dash-uang-belum" class="text-xs font-bold text-orange-500 bg-orange-50 px-2 py-0.5 rounded border border-orange-100">DP: Rp 0</span>
+                            </div>
+                        </div>
+                        <div class="bg-gray-900 text-white text-[10px] font-bold px-3 py-1 rounded-full uppercase tracking-wider">Tren 7 Hari</div>
+                    </div>
+                    <div class="flex-1 min-h-[200px] w-full relative z-10 mt-4"><canvas id="mainChart"></canvas></div>
+                </div>
+
+                <div class="bento-card md:col-span-1 bg-gray-900 text-white relative overflow-hidden flex flex-col justify-center p-6 border-0 shadow-lg">
+                    <svg class="absolute -right-8 -bottom-8 w-40 h-40 text-gray-800 opacity-50" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></svg>
+                    <div class="relative z-10">
+                        <p class="text-gray-400 font-medium text-sm mb-1">Total Kas Infaq Mesjid</p>
+                        <p class="text-[10px] text-gray-500 mb-2">Akumulasi donasi siswa keseluruhan.</p>
+                        <h2 id="dash-total-inf" class="text-3xl font-black text-blue-400 tracking-tight">Rp 0</h2>
+                    </div>
+                </div>
+
+                <div class="bento-card md:col-span-1 flex flex-col border border-gray-100 p-0 overflow-hidden shadow-sm">
+                    <div class="p-4 border-b border-gray-50 flex justify-between items-center bg-white">
+                        <h3 class="font-bold text-gray-800 text-sm">Transaksi Terbaru</h3>
+                        <button onclick="switchTab('activity')" class="text-[10px] font-bold bg-gray-100 text-gray-600 px-3 py-1.5 rounded-full hover:bg-gray-200 transition-colors uppercase">Lihat Semua</button>
+                    </div>
+                    <div id="dashboard-recent-tx" class="flex-1 overflow-y-auto hide-scroll bg-white h-[150px]"></div>
+                </div>
+
+                <div class="bento-card md:col-span-1 flex flex-col items-center justify-center p-8 bg-white border-2 border-dashed border-gray-200 hover:border-emerald-400 transition-colors cursor-pointer group shadow-sm" onclick="switchTab('input')">
+                    <div class="w-12 h-12 bg-gray-100 rounded-full flex items-center justify-center mb-4 group-hover:bg-emerald-100 transition-colors">
+                        <svg class="w-6 h-6 text-gray-600 group-hover:text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"></path></svg>
+                    </div>
+                    <h3 class="font-medium text-gray-900">Input Kasir</h3>
+                    <button class="bg-gray-900 text-white px-6 py-2.5 rounded-full text-sm font-medium hover:bg-gray-800 transition-colors w-full mt-4 flex justify-center items-center gap-2">
+                        Buka Form
+                    </button>
+                </div>
+            </div>
+
+            <div id="view-input" class="hidden">
+                <div class="max-w-3xl mx-auto">
+                    <h2 class="text-3xl font-bold mb-6">Input Transaksi Terpadu</h2>
+                    <div class="bento-card space-y-6 shadow-sm border border-gray-100">
+                        <div class="flex flex-col md:flex-row gap-4">
+                            <div class="w-full md:w-1/3">
+                                <label class="block text-sm font-semibold text-gray-700 mb-2">Tanggal Transaksi</label>
+                                <input type="date" id="input-tanggal" class="w-full px-4 py-3 rounded-xl border border-gray-200 focus:ring-2 focus:ring-emerald-500 outline-none bg-white transition-all text-gray-700 font-medium">
+                            </div>
+                            <div class="w-full md:w-2/3">
+                                <label class="block text-sm font-semibold text-gray-700 mb-2">Cari Data Siswa</label>
+                                <div class="relative" id="search-container">
+                                    <svg class="w-5 h-5 absolute left-3 top-3 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+                                    <input type="text" id="input-search" class="w-full pl-10 pr-4 py-3 rounded-xl border border-gray-200 focus:ring-2 focus:ring-emerald-500 outline-none transition-all font-medium" placeholder="Ketik nama atau ID..." oninput="handleSearchInput()">
+                                    <div id="search-dropdown" class="absolute z-20 w-full mt-1 bg-white border border-gray-200 rounded-xl shadow-xl hidden max-h-60 overflow-y-auto"></div>
+                                </div>
+                                <div id="selected-student-card" class="mt-0 p-4 bg-gray-50 border border-gray-200 rounded-xl hidden flex items-center justify-between shadow-inner">
+                                    <div>
+                                        <p id="sel-student-name" class="font-black text-gray-900 text-lg uppercase tracking-tight">Nama</p>
+                                        <p id="sel-student-id" class="text-xs text-gray-500 mt-1">ID: -</p>
+                                    </div>
+                                    <button onclick="clearSelectedStudent(false)" class="text-gray-400 hover:text-red-500 p-2 transition-colors bg-white rounded-full shadow-sm border border-gray-200"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg></button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div class="bg-emerald-50 p-4 rounded-xl border border-emerald-100 shadow-sm">
+                                <label class="block text-sm font-semibold text-emerald-900 mb-2">Tambahan Bayar Atribut (Rp)</label>
+                                <div class="relative">
+                                    <span class="absolute left-3 top-3 text-emerald-600 font-bold">Rp</span>
+                                    <input type="number" id="input-nominal-atribut" class="w-full pl-10 pr-4 py-3 rounded-xl border border-emerald-200 focus:ring-2 focus:ring-emerald-500 outline-none bg-white font-black text-emerald-900 text-lg" placeholder="0" min="0">
+                                </div>
+                            </div>
+                            <div class="bg-blue-50 p-4 rounded-xl border border-blue-100 shadow-sm">
+                                <label class="block text-sm font-semibold text-blue-900 mb-2">Tambahan Bayar Infaq (Rp)</label>
+                                <div class="relative">
+                                    <span class="absolute left-3 top-3 text-blue-600 font-bold">Rp</span>
+                                    <input type="number" id="input-nominal-infaq" class="w-full pl-10 pr-4 py-3 rounded-xl border border-blue-200 focus:ring-2 focus:ring-blue-500 outline-none bg-white font-black text-blue-900 text-lg" placeholder="0" min="0">
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-gray-100">
+                            <div>
+                                <label class="block text-sm font-semibold text-gray-700 mb-2">Ukuran Baju Batik</label>
+                                <select id="input-size-batik" class="w-full px-4 py-3 rounded-xl border border-gray-200 focus:ring-2 focus:ring-emerald-500 outline-none bg-white font-medium">
+                                    <option value="-">Belum Tahu / Tidak Pesan</option><option value="S">S</option><option value="M">M</option><option value="L">L</option><option value="XL">XL</option><option value="XXL">XXL</option><option value="XXXL">XXXL</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-sm font-semibold text-gray-700 mb-2">Ukuran Baju Olahraga</label>
+                                <select id="input-size-or" class="w-full px-4 py-3 rounded-xl border border-gray-200 focus:ring-2 focus:ring-emerald-500 outline-none bg-white font-medium">
+                                    <option value="-">Belum Tahu / Tidak Pesan</option><option value="S">S</option><option value="M">M</option><option value="L">L</option><option value="XL">XL</option><option value="XXL">XXL</option><option value="XXXL">XXXL</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <button id="btn-submit-tx" onclick="submitTransaction()" class="w-full bg-gray-900 text-white font-bold py-4 rounded-xl hover:bg-emerald-600 transition-all shadow-md flex justify-center items-center gap-2 mt-2">
+                            Simpan Transaksi (Instan)
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div id="view-activity" class="hidden">
+                <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 gap-4">
+                    <h2 class="text-3xl font-bold">Laporan Transaksi Kasir</h2>
+                    <div class="flex flex-col sm:flex-row items-center gap-4 w-full sm:w-auto">
+                        <div class="flex items-center gap-2 bg-white px-3 py-1.5 rounded-full shadow-sm border border-gray-200 text-sm">
+                            <input type="date" id="filter-date-start" class="outline-none text-gray-600 bg-transparent w-32" onchange="renderActivityTable()">
+                            <span class="text-gray-400">-</span>
+                            <input type="date" id="filter-date-end" class="outline-none text-gray-600 bg-transparent w-32" onchange="renderActivityTable()">
+                        </div>
+                        <div class="flex bg-gray-900 p-1 rounded-full w-full sm:w-auto justify-center shadow-sm">
+                            <button onclick="setActivityFilter('all', this)" class="pill-filter active px-4 py-1.5 rounded-full text-sm font-medium text-gray-300 hover:text-white transition-colors">Semua</button>
+                            <button onclick="setActivityFilter('atribut', this)" class="pill-filter px-4 py-1.5 rounded-full text-sm font-medium text-gray-300 hover:text-white transition-colors">Atribut</button>
+                            <button onclick="setActivityFilter('infaq', this)" class="pill-filter px-4 py-1.5 rounded-full text-sm font-medium text-gray-300 hover:text-white transition-colors">Infaq</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+                    <div class="bg-white p-5 rounded-2xl shadow-sm border border-gray-100">
+                        <p class="text-xs font-semibold text-gray-400 mb-1 uppercase tracking-wider">Total Pemasukan (Sesuai Filter)</p>
+                        <p id="act-sum-total" class="text-3xl font-black text-gray-900">Rp 0</p>
+                    </div>
+                    <div class="bg-emerald-50 p-5 rounded-2xl border border-emerald-100 shadow-sm">
+                        <p class="text-xs font-semibold text-emerald-700 mb-1 uppercase tracking-wider">Pemasukan Atribut</p>
+                        <p id="act-sum-atribut" class="text-3xl font-black text-emerald-600">Rp 0</p>
+                    </div>
+                    <div class="bg-blue-50 p-5 rounded-2xl border border-blue-100 shadow-sm">
+                        <p class="text-xs font-semibold text-blue-700 mb-1 uppercase tracking-wider">Pemasukan Infaq</p>
+                        <p id="act-sum-infaq" class="text-3xl font-black text-blue-600">Rp 0</p>
+                    </div>
+                </div>
+
+                <div class="bento-card overflow-hidden p-0 shadow-sm border border-gray-100">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="text-xs font-bold text-gray-400 uppercase tracking-wider border-b border-gray-100 bg-gray-50/50">
+                                    <th class="p-4 pl-6">Waktu & Siswa</th>
+                                    <th class="p-4">Jenis & Status Pemetaan Saat Itu</th>
+                                    <th class="p-4 text-right pr-6">Nominal Masuk</th>
+                                </tr>
+                            </thead>
+                            <tbody id="activity-table-body" class="text-sm"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div id="view-manage" class="hidden">
+                <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 gap-4">
+                    <h2 class="text-3xl font-bold">Data Induk Siswa & Status Atribut</h2>
+                    <div class="flex flex-wrap gap-2 w-full sm:w-auto">
+                        <button onclick="triggerSync()" id="btn-sync" class="px-5 py-2 bg-red-50 text-red-600 border border-red-200 text-sm font-bold rounded-full shadow-sm hover:bg-red-100 transition-all flex items-center gap-2">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
+                            Perbaiki Data Lama (Klik!)
+                        </button>
+                        <select id="manage-filter-kelas" class="px-4 py-2 rounded-full border border-gray-200 text-sm focus:outline-none focus:border-emerald-500 font-medium text-gray-700 shadow-sm" onchange="filterManageData()">
+                            <option value="">Semua Kelas</option>
+                        </select>
+                        <div class="relative flex-1 sm:w-64 shadow-sm rounded-full">
+                            <svg class="w-4 h-4 absolute left-4 top-3 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+                            <input type="text" id="manage-search" class="w-full pl-10 pr-4 py-2 rounded-full border border-gray-200 text-sm focus:outline-none focus:border-emerald-500 font-medium" placeholder="Cari nama / ID..." oninput="filterManageData()">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="bento-card overflow-hidden p-0 shadow-sm border border-gray-100">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse" id="manage-table">
+                            <thead>
+                                <tr class="text-[11px] font-bold text-gray-400 uppercase tracking-wider border-b border-gray-100 bg-gray-50/50">
+                                    <th class="p-4 pl-6">Nama Siswa & Status Ambil</th>
+                                    <th class="p-4 text-center">Ukuran Baju</th>
+                                    <th class="p-4 text-center">Kas Masuk</th>
+                                    <th class="p-4 text-center">Kekurangan</th>
+                                    <th class="p-4 text-right pr-6">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody id="manage-table-body" class="divide-y divide-gray-50 text-sm"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div id="view-items" class="hidden">
+                <h2 class="text-3xl font-bold mb-6">Database Harga & Vendor</h2>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    <div class="md:col-span-2 bento-card overflow-hidden p-0 shadow-sm border border-gray-100">
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left border-collapse">
+                                <thead>
+                                    <tr class="text-xs font-bold text-gray-400 uppercase tracking-wider border-b border-gray-100 bg-gray-50/50">
+                                        <th class="p-4 pl-6 w-12">No</th>
+                                        <th class="p-4">Nama Item</th>
+                                        <th class="p-4">Kategori Vendor</th>
+                                        <th class="p-4 text-right text-gray-400 font-medium">Harga Modal</th>
+                                        <th class="p-4 text-right pr-6">Harga Jual</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="items-table-body" class="divide-y divide-gray-50 text-sm"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <div class="md:col-span-1 space-y-4">
+                        <div class="bento-card bg-gray-900 text-white shadow-xl">
+                            <p class="text-xs font-medium text-gray-400">Total Harga 1 Paket (Jual)</p>
+                            <h3 id="item-total-price" class="text-4xl font-black mt-2 tracking-tight">Rp 0</h3>
+                            <p class="text-[10px] text-gray-400 mt-4 leading-relaxed">Nilai ini digunakan sebagai patokan untuk menghitung Kekurangan Lunas keseluruhan tiap siswa.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="view-profit" class="hidden">
+                <div class="flex justify-between items-end mb-6">
+                    <div>
+                        <h2 class="text-3xl font-bold">Rekapitulasi Profit per Vendor</h2>
+                        <p class="text-sm text-gray-500 mt-1 font-medium">Laba dihitung secara kumulatif dari total uang kas siswa yang statusnya sudah <b class="text-emerald-600">LUNAS</b>.</p>
+                    </div>
+                    <div class="bg-emerald-50 border-2 border-emerald-100 shadow-md px-6 py-3 rounded-2xl text-right">
+                        <p class="text-[10px] font-bold text-emerald-800 uppercase tracking-wider">Total Profit Keseluruhan</p>
+                        <h3 id="profit-total-all" class="text-2xl font-black text-emerald-600 tracking-tight">Rp 0</h3>
+                    </div>
+                </div>
+                <!-- Container profit vendor -->
+                <div id="profit-vendor-container" class="grid grid-cols-1 xl:grid-cols-2 gap-6"></div>
+            </div>
+
+            <div id="view-kas" class="hidden">
+                <h2 class="text-3xl font-bold mb-6">Kas Pembayaran Pihak ke-3 (Pengeluaran)</h2>
+                
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+                    <div class="bento-card bg-gray-900 text-white relative overflow-hidden shadow-lg p-5">
+                        <p class="text-xs font-semibold text-gray-400 uppercase tracking-wider relative z-10">Saldo Uang Modal Barang</p>
+                        <h3 id="kas-saldo-modal" class="text-3xl font-black mt-1 text-emerald-400 relative z-10 tracking-tight">Rp 0</h3>
+                        <p id="kas-info-modal" class="text-[10px] text-gray-500 mt-3 relative z-10 font-mono font-medium">In: Rp0 | Out: Rp0</p>
+                    </div>
+                    <div class="bento-card bg-blue-900 text-white relative overflow-hidden shadow-lg p-5">
+                        <p class="text-xs font-semibold text-blue-300 uppercase tracking-wider relative z-10">Saldo Uang Profit (Laba Bersih)</p>
+                        <h3 id="kas-saldo-profit" class="text-3xl font-black mt-1 text-blue-400 relative z-10 tracking-tight">Rp 0</h3>
+                        <p id="kas-info-profit" class="text-[10px] text-blue-400/60 mt-3 relative z-10 font-mono font-medium">In: Rp0 | Out: Rp0</p>
+                    </div>
+                    <div class="bento-card bg-purple-900 text-white relative overflow-hidden shadow-lg p-5">
+                        <p class="text-xs font-semibold text-purple-300 uppercase tracking-wider relative z-10">Saldo Infaq Mesjid</p>
+                        <h3 id="kas-saldo-infaq" class="text-3xl font-black mt-1 text-purple-400 relative z-10 tracking-tight">Rp 0</h3>
+                        <p id="kas-info-infaq" class="text-[10px] text-purple-400/60 mt-3 relative z-10 font-mono font-medium">In: Rp0 | Out: Rp0</p>
+                    </div>
+                </div>
+
+                <h3 class="font-bold text-gray-800 mb-3 text-lg border-b pb-2">Status Pelunasan Siswa per Vendor</h3>
+                <div id="kas-vendor-student-stats" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-8"></div>
+
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    <div class="lg:col-span-1 bento-card bg-white border border-gray-200 shadow-sm h-max">
+                        <h3 class="font-bold text-gray-800 mb-4 flex items-center gap-2">Catat Pengeluaran Baru</h3>
+                        <div class="space-y-4">
+                            <div><label class="block text-xs font-bold text-gray-700 mb-1">Tanggal</label><input type="date" id="kas-tanggal" class="w-full px-3 py-2 text-sm rounded-lg border border-gray-300 outline-none focus:border-blue-500 font-medium"></div>
+                            <div><label class="block text-xs font-bold text-gray-700 mb-1">Keterangan / Keperluan</label><input type="text" id="kas-keterangan" class="w-full px-3 py-2 text-sm rounded-lg border border-gray-300 outline-none focus:border-blue-500 font-medium" placeholder="Contoh: DP Konveksi Tahap 1"></div>
+                            <div>
+                                <label class="block text-xs font-bold text-gray-700 mb-1">Ambil Dari Kas Mana?</label>
+                                <select id="kas-jenis" class="w-full px-3 py-2 text-sm rounded-lg border border-gray-300 bg-white outline-none focus:border-blue-500 font-medium">
+                                    <option value="Modal">Kas Modal (Beli Barang/Atribut)</option>
+                                    <option value="Profit">Kas Profit (Keuntungan Kepanitiaan)</option>
+                                    <option value="Infaq">Kas Infaq (Donasi Mesjid)</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-gray-700 mb-1">Tujuan Pembayaran (Vendor)</label>
+                                <select id="kas-vendor" class="w-full px-3 py-2 text-sm rounded-lg border border-gray-300 bg-white outline-none focus:border-blue-500 font-medium">
+                                    <option value="Umum">Umum / Keperluan Lainnya</option>
+                                    <option value="Vendor 1 (Atribut Umum)">Vendor 1 (Batik, Celana, Topi, Dasi, Atribut)</option>
+                                    <option value="Vendor 2 (Olahraga)">Vendor 2 (Baju Olah Raga)</option>
+                                    <option value="Vendor 3 (Dokumentasi)">Vendor 3 (Foto & Kartu Pelajar)</option>
+                                    <option value="Vendor 4 (Pramuka)">Vendor 4 (Baju Pramuka Lengkap)</option>
+                                </select>
+                            </div>
+                            <div><label class="block text-xs font-bold text-gray-700 mb-1">Nominal (Rp)</label><input type="number" id="kas-nominal" class="w-full px-3 py-2 text-sm rounded-lg border border-gray-300 outline-none focus:border-blue-500 font-black text-blue-700" placeholder="0" min="0"></div>
+                            <button onclick="submitKas()" id="btn-submit-kas" class="w-full bg-blue-600 text-white font-bold py-3 rounded-lg hover:bg-blue-700 mt-2 text-sm shadow-md transition-all">Simpan Pengeluaran</button>
+                        </div>
+                    </div>
+                    <div class="lg:col-span-2 bento-card overflow-hidden p-0 flex flex-col h-[500px] border border-gray-100 shadow-sm">
+                        <div class="overflow-x-auto flex-1 hide-scroll bg-white">
+                            <table class="w-full text-left border-collapse">
+                                <thead class="sticky top-0 bg-white shadow-sm z-10">
+                                    <tr class="text-[10px] font-bold text-gray-400 uppercase tracking-wider border-b border-gray-100 bg-gray-50/90 backdrop-blur">
+                                        <th class="p-3 pl-6">Tanggal</th><th class="p-3">Keterangan</th><th class="p-3">Sumber & Tujuan Vendor</th><th class="p-3 text-right">Nominal Keluar</th><th class="p-3 text-right pr-6">Aksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="kas-table-body" class="divide-y divide-gray-50 text-sm"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="view-stock" class="hidden">
+                <h2 class="text-3xl font-bold mb-6">Manajemen Distribusi & Stok Gudang</h2>
+                
+                <div class="bento-card p-5 mb-6 border border-gray-200 shadow-sm">
+                    <h3 class="font-bold text-gray-800 mb-3 text-sm">Laporan Sisa Stok Gudang Real-time</h3>
+                    <div id="stock-recap-grid" class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-3"></div>
+                </div>
+
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <div class="space-y-6">
+                        <div class="bento-card bg-gray-50 border border-gray-200 shadow-sm">
+                            <h3 class="font-bold text-gray-800 mb-4">Bagikan Atribut ke Siswa (Distribusi)</h3>
+                            <div class="space-y-4">
+                                <div><label class="block text-xs font-semibold text-gray-700 mb-1">Tanggal Dibagikan</label><input type="date" id="stock-tanggal" class="w-full px-3 py-2 text-sm rounded-lg border border-gray-300 outline-none bg-white focus:border-emerald-500 font-medium"></div>
+                                <div>
+                                    <label class="block text-xs font-semibold text-gray-700 mb-1">Cari Siswa Penerima</label>
+                                    <div class="relative" id="stock-search-container">
+                                        <svg class="w-4 h-4 absolute left-3 top-2.5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+                                        <input type="text" id="stock-search-input" class="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-gray-300 outline-none focus:border-emerald-500 font-medium" placeholder="Ketik nama / ID..." oninput="handleStockSearch()">
+                                        <div id="stock-search-dropdown" class="absolute z-20 w-full mt-1 bg-white border border-gray-200 rounded-lg shadow-xl hidden max-h-40 overflow-y-auto"></div>
+                                    </div>
+                                    <!-- Card Siswa Terpilih (ID & Nama fixed) -->
+                                    <div id="stock-selected-card" class="mt-2 p-3 bg-white border border-emerald-200 rounded-lg hidden flex items-start justify-between shadow-sm">
+                                        <div><p id="stock-sel-name" class="font-black text-gray-900 text-sm uppercase">Nama</p><p id="stock-sel-id" class="text-[10px] text-gray-500 mt-1 font-mono">ID: -</p></div>
+                                        <button onclick="clearStockStudent()" class="text-gray-400 hover:text-red-500 transition-colors"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg></button>
+                                    </div>
+                                </div>
+                                <div id="stock-checklist-container" class="hidden">
+                                    <label class="block text-xs font-semibold text-gray-700 mb-2 border-b pb-1">Checklist Barang yang Akan Dibagikan</label>
+                                    <div id="stock-checklist-items" class="space-y-2 max-h-64 overflow-y-auto hide-scroll p-1"></div>
+                                    <button onclick="submitStock()" id="btn-submit-stock" class="w-full bg-gray-900 text-white font-bold py-3 rounded-xl hover:bg-emerald-600 transition-all mt-4 text-sm shadow-md">Simpan Distribusi Data</button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="bento-card overflow-hidden p-0 flex flex-col h-[300px] border border-gray-100 shadow-sm">
+                            <div class="p-3 border-b border-gray-100 bg-gray-50"><h3 class="font-bold text-gray-800 text-sm">Riwayat Siswa Mengambil</h3></div>
+                            <div class="overflow-x-auto flex-1 hide-scroll bg-white">
+                                <table class="w-full text-left border-collapse">
+                                    <thead class="sticky top-0 bg-white shadow-sm z-10"><tr class="text-[9px] font-bold text-gray-400 uppercase tracking-wider border-b border-gray-100 bg-gray-50/90 backdrop-blur"><th class="p-3 pl-4">Tanggal & Nama</th><th class="p-3">Item Diberikan</th><th class="p-3 text-right pr-4">Aksi</th></tr></thead>
+                                    <tbody id="stock-table-body" class="divide-y divide-gray-50 text-xs"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="space-y-6">
+                        <div class="bento-card bg-indigo-50 border border-indigo-100 shadow-sm">
+                            <h3 class="font-bold text-indigo-900 mb-4">Terima Stok Baru (Dari Vendor)</h3>
+                            <div class="space-y-4">
+                                <div><label class="block text-xs font-semibold text-indigo-800 mb-1">Tanggal Masuk</label><input type="date" id="stok-masuk-tanggal" class="w-full px-3 py-2 text-sm rounded-lg border border-indigo-200 outline-none bg-white focus:border-indigo-500 font-medium"></div>
+                                <div><label class="block text-xs font-semibold text-indigo-800 mb-1">Item Barang</label><select id="stok-masuk-item" class="w-full px-3 py-2 text-sm rounded-lg border border-indigo-200 outline-none bg-white focus:border-indigo-500 font-medium"></select></div>
+                                <div class="grid grid-cols-2 gap-4">
+                                    <div><label class="block text-xs font-semibold text-indigo-800 mb-1">Jumlah (Pcs)</label><input type="number" id="stok-masuk-jumlah" class="w-full px-3 py-2 text-sm rounded-lg border border-indigo-200 outline-none bg-white focus:border-indigo-500 font-black text-indigo-700" placeholder="0" min="1"></div>
+                                    <div><label class="block text-xs font-semibold text-indigo-800 mb-1">Keterangan</label><input type="text" id="stok-masuk-ket" class="w-full px-3 py-2 text-sm rounded-lg border border-indigo-200 outline-none bg-white focus:border-indigo-500 font-medium" placeholder="Cth: Tahap 1"></div>
+                                </div>
+                                <button onclick="submitStokMasuk()" id="btn-submit-stok-masuk" class="w-full bg-indigo-600 text-white font-bold py-3 rounded-xl hover:bg-indigo-700 mt-2 text-sm shadow-md transition-all">Simpan Stok Masuk</button>
+                            </div>
+                        </div>
+                        <div class="bento-card overflow-hidden p-0 flex flex-col h-[300px] border border-indigo-100 shadow-sm">
+                            <div class="p-3 border-b border-indigo-100 bg-indigo-50"><h3 class="font-bold text-indigo-900 text-sm">Riwayat Stok Barang Masuk</h3></div>
+                            <div class="overflow-x-auto flex-1 hide-scroll bg-white">
+                                <table class="w-full text-left border-collapse">
+                                    <thead class="sticky top-0 bg-white shadow-sm z-10"><tr class="text-[9px] font-bold text-gray-400 uppercase tracking-wider border-b border-gray-100 bg-gray-50/90 backdrop-blur"><th class="p-3 pl-4">Tanggal & Ket</th><th class="p-3">Item Diterima</th><th class="p-3 text-right pr-4">Aksi</th></tr></thead>
+                                    <tbody id="stok-masuk-table-body" class="divide-y divide-gray-50 text-xs"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- Modal Password Admin -->
+    <div id="auth-modal" class="fixed inset-0 flex items-center justify-center modal-overlay">
+        <div class="bg-white rounded-2xl w-full max-w-sm p-8 modal-content text-center shadow-2xl border border-gray-100">
+            <h3 class="text-xl font-bold mb-2">Akses Terkunci</h3>
+            <p class="text-sm text-gray-500 mb-6 font-medium">Sandi Admin dibutuhkan.</p>
+            <input type="password" id="auth-password" class="w-full border border-gray-300 rounded-xl px-4 py-3 outline-none focus:border-gray-900 text-center tracking-[0.3em] mb-4 font-bold bg-gray-50">
+            <div class="flex justify-center gap-3">
+                <button onclick="closeAuthModal()" class="px-5 py-2.5 text-sm font-bold text-gray-600 bg-gray-100 hover:bg-gray-200 rounded-xl w-full transition-colors">Batal</button>
+                <button onclick="checkAuth()" class="px-5 py-2.5 text-sm font-bold text-white bg-gray-900 hover:bg-gray-800 rounded-xl w-full shadow-md transition-colors">Buka</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Edit Siswa Modal -->
+    <div id="edit-modal" class="fixed inset-0 z-[60] flex items-center justify-center modal-overlay">
+        <div class="bg-white rounded-2xl w-full max-w-md p-6 modal-content shadow-2xl border border-gray-100">
+            <h3 class="text-xl font-bold mb-1 uppercase tracking-tight" id="edit-nama-title">Edit Data Induk</h3>
+            <p class="text-xs text-gray-500 mb-4 font-medium">Data Keuangan & Ukuran diambil dari riwayat Transaksi.</p>
+            <input type="hidden" id="edit-hidden-id">
+            <div class="space-y-4">
+                <div><label class="block text-xs font-bold text-gray-700 mb-1">Nama Siswa</label><input type="text" id="edit-nama-input" class="w-full border border-gray-300 rounded-lg px-3 py-2 outline-none font-bold text-gray-800 bg-gray-50 disabled:opacity-50" disabled></div>
+                <div><label class="block text-xs font-bold text-gray-700 mb-1">Kelas (Abaikan jika tidak dirubah)</label><input type="text" id="edit-kelas-input" class="w-full border border-gray-300 rounded-lg px-3 py-2 outline-none font-bold text-gray-800 bg-gray-50" disabled></div>
+                <div class="p-3 bg-blue-50 text-blue-700 text-[10px] rounded-lg border border-blue-100">
+                    <b>Penting:</b> Sesuai aturan sistem (Single Source of Truth), Pengeditan Nominal Uang dan Ukuran Baju kini <b>HANYA</b> dapat dilakukan dengan menambahkan / mengubah riwayat Transaksi Kasir.
+                </div>
+            </div>
+            <div class="mt-6 flex justify-end gap-2">
+                <button onclick="closeEditModal()" class="px-4 py-2 text-sm font-bold text-gray-600 bg-gray-100 rounded-lg hover:bg-gray-200 transition-colors w-full">Tutup</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Delete Modal (Universal) -->
+    <div id="delete-modal" class="fixed inset-0 z-[70] flex items-center justify-center modal-overlay">
+        <div class="bg-white rounded-2xl w-full max-w-sm p-6 modal-content text-center shadow-2xl border border-red-100">
+            <div class="w-12 h-12 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-4"><svg class="w-6 h-6 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg></div>
+            <h3 class="text-lg font-bold mb-2 text-red-700">Hapus Permanen?</h3>
+            <p class="text-sm font-medium text-gray-500 mb-6">Tindakan ini tidak bisa dibatalkan.</p>
+            <input type="hidden" id="delete-hidden-id">
+            <div class="flex justify-center gap-3">
+                <button onclick="closeDeleteModal()" class="px-5 py-2.5 text-sm font-bold text-gray-700 bg-gray-100 rounded-xl hover:bg-gray-200 transition-colors">Batal</button>
+                <button onclick="confirmDeleteData()" class="px-5 py-2.5 text-sm font-bold text-white bg-red-600 rounded-xl shadow-md hover:bg-red-700 transition-colors" id="delete-btn-text">Ya, Hapus</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Edit Kas Modal -->
+    <div id="edit-kas-modal" class="fixed inset-0 z-[60] flex items-center justify-center modal-overlay">
+        <div class="bg-white rounded-2xl w-full max-w-md p-6 modal-content shadow-2xl border border-gray-100">
+            <h3 class="text-xl font-bold mb-4">Edit Pengeluaran Kas</h3>
+            <input type="hidden" id="edit-kas-id">
+            <div class="space-y-4">
+                <div><label class="block text-xs font-bold text-gray-700 mb-1">Tanggal</label><input type="date" id="edit-kas-tanggal" class="w-full border rounded-lg px-3 py-2 outline-none font-medium"></div>
+                <div><label class="block text-xs font-bold text-gray-700 mb-1">Keterangan</label><input type="text" id="edit-kas-keterangan" class="w-full border rounded-lg px-3 py-2 outline-none font-medium"></div>
+                <div>
+                    <label class="block text-xs font-bold text-gray-700 mb-1">Sumber Kas</label>
+                    <select id="edit-kas-jenis" class="w-full border rounded-lg px-3 py-2 outline-none bg-white font-medium">
+                        <option value="Modal">Kas Modal</option><option value="Profit">Kas Profit</option><option value="Infaq">Kas Infaq</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-gray-700 mb-1">Tujuan Vendor</label>
+                    <select id="edit-kas-vendor" class="w-full border rounded-lg px-3 py-2 outline-none bg-white font-medium">
+                        <option value="Umum">Umum / Lainnya</option>
+                        <option value="Vendor 1 (Atribut Umum)">Vendor 1 (Atribut Umum)</option>
+                        <option value="Vendor 2 (Olahraga)">Vendor 2 (Olahraga)</option>
+                        <option value="Vendor 3 (Dokumentasi)">Vendor 3 (Dokumentasi)</option>
+                        <option value="Vendor 4 (Pramuka)">Vendor 4 (Pramuka)</option>
+                    </select>
+                </div>
+                <div><label class="block text-xs font-bold text-gray-700 mb-1">Nominal (Rp)</label><input type="number" id="edit-kas-nominal" class="w-full border rounded-lg px-3 py-2 outline-none font-black text-blue-700 bg-blue-50"></div>
+            </div>
+            <div class="mt-6 flex justify-end gap-2">
+                <button onclick="closeEditKasModal()" class="px-4 py-2 text-sm font-bold text-gray-600 bg-gray-100 rounded-lg hover:bg-gray-200 transition-colors">Batal</button>
+                <button onclick="saveEditKasData()" class="px-4 py-2 text-sm font-bold text-white bg-blue-600 rounded-lg shadow-md hover:bg-blue-700 transition-all" id="edit-kas-btn-text">Simpan Perubahan</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Delete Kas Modal -->
+    <div id="delete-kas-modal" class="fixed inset-0 z-[70] flex items-center justify-center modal-overlay">
+        <div class="bg-white rounded-2xl w-full max-w-sm p-6 modal-content text-center shadow-2xl border border-red-100">
+            <h3 class="text-lg font-bold mb-2 text-red-700">Hapus Pengeluaran?</h3>
+            <p class="text-sm font-medium text-gray-500 mb-6">Uang akan otomatis dikembalikan ke saldo Kas terkait.</p>
+            <input type="hidden" id="delete-kas-hidden-id">
+            <div class="flex justify-center gap-3">
+                <button onclick="closeDeleteKasModal()" class="px-5 py-2.5 text-sm font-bold text-gray-700 bg-gray-100 rounded-xl hover:bg-gray-200 transition-colors">Batal</button>
+                <button onclick="confirmDeleteKasData()" class="px-5 py-2.5 text-sm font-bold text-white bg-red-600 rounded-xl shadow-md hover:bg-red-700 transition-colors" id="delete-kas-btn-text">Ya, Hapus</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Komponen Toast / Notifikasi Cepat -->
+    <div id="toast" class="fixed top-4 right-4 z-[200] bg-gray-900 text-white px-6 py-3 rounded-xl shadow-2xl font-bold text-sm tracking-wide border border-gray-700">Sukses!</div>
+
+    <script>
+        let studentsData = [], transactionsData = [], itemsData = [], kasData = [], pengambilanData = [], stokData = [];
+        let totalPaketPrice = 0, selectedStudent = null, selectedStockStudent = null, mainChartInstance = null;
+        let currentActivityFilter = 'all', isAuthAdmin = false, pendingTabName = '';
+        const ADMIN_PASSWORD = "sman19!!";
+
+        // =========================================================================
+        // PENTING: GANTI URL DI BAWAH INI DENGAN URL WEB APP APPS SCRIPT ANDA!
+        // =========================================================================
+        const GAS_API_URL = "https://script.google.com/macros/s/GANTI_DENGAN_ID_DEPLOYMENT_ANDA/exec";
+
+        // Fungsi Jembatan Komunikasi (Pengganti google.script.run untuk GitHub)
+        async function callBackend(action, payload = []) {
+            if (GAS_API_URL.includes("GANTI_DENGAN_ID")) {
+                throw new Error("URL API Apps Script belum dikonfigurasi di Index.html!");
+            }
+            const response = await fetch(GAS_API_URL, {
+                method: 'POST',
+                redirect: 'follow', // Wajib untuk mengikuti redirect 302 dari Google Apps Script
+                headers: {
+                    'Content-Type': 'text/plain;charset=utf-8'
+                },
+                body: JSON.stringify({ action: action, payload: payload })
+            });
+            if (!response.ok) throw new Error("Gagal terhubung ke server Google Sheets (HTTP " + response.status + ")");
+            return await response.json();
+        }
+
+        const formatRp = num => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(num || 0);
+        const parseCustomDate = dateStr => {
+            if (!dateStr) return new Date(0);
+            let safeStr = dateStr.toString().trim();
+            if (/^\d{4}-\d{2}-\d{2}/.test(safeStr)) return new Date(safeStr.replace(' ', 'T'));
+            let d = new Date(safeStr);
+            return isNaN(d.getTime()) ? new Date(0) : d;
+        };
+
+        const showToast = (msg, isError = false) => {
+            const t = document.getElementById('toast');
+            if(!t) return;
+            t.className = `fixed top-4 right-4 z-[200] px-6 py-3 rounded-xl shadow-2xl font-bold text-sm transition-all duration-300 transform border ${isError ? 'bg-red-600 border-red-700' : 'bg-gray-900 border-gray-700'} text-white`;
+            t.innerText = msg; t.classList.add('show');
+            setTimeout(() => t.classList.remove('show'), 3500);
+        };
+
+        const setTodayDate = idStr => { 
+            const el = document.getElementById(idStr);
+            if(el) el.value = new Date().toISOString().split('T')[0]; 
+        };
+
+        window.onload = async function() {
+            setTodayDate('input-tanggal'); setTodayDate('kas-tanggal'); setTodayDate('stock-tanggal'); setTodayDate('stok-masuk-tanggal');
+            if (!GAS_API_URL.includes("GANTI_DENGAN_ID")) {
+                try {
+                    const res = await fetch(GAS_API_URL, { redirect: 'follow' });
+                    const data = await res.json();
+                    initApp(data);
+                } catch (err) {
+                    document.getElementById('loading-screen').style.display = 'none';
+                    document.getElementById('app-content').classList.remove('hidden', 'opacity-0');
+                    showToast("Error Load Server: " + err.message, true);
+                }
+            } else {
+                showToast("Mode Simulasi: Harap masukkan URL API Apps Script di kode Index.html", true);
+                document.getElementById('loading-screen').style.display = 'none'; 
+                document.getElementById('app-content').classList.remove('hidden', 'opacity-0');
+            }
+        };
+
+        function initApp(response) {
+            document.getElementById('loading-screen').classList.add('opacity-0');
+            setTimeout(() => {
+                document.getElementById('loading-screen').style.display = 'none';
+                const content = document.getElementById('app-content');
+                content.classList.remove('hidden');
+                setTimeout(() => content.classList.remove('opacity-0'), 50);
+            }, 500);
+
+            if(!response || response.status === 'error') {
+                return showToast("Gagal memuat data Excel: " + (response ? response.message : "Unknown Error"), true);
+            }
+
+            studentsData = response.siswa || [];
+            transactionsData = response.transaksi || [];
+            itemsData = response.items || [];
+            kasData = response.kas || [];
+            pengambilanData = response.pengambilan || [];
+            stokData = response.stok || [];
+            
+            totalPaketPrice = itemsData.reduce((sum, item) => sum + Number(item.hargaJual), 0);
+
+            const stokItemDropdown = document.getElementById('stok-masuk-item');
+            if(stokItemDropdown) {
+                stokItemDropdown.innerHTML = '';
+                itemsData.forEach(item => { stokItemDropdown.innerHTML += `<option value="${item.nama}">${item.nama}</option>`; });
+            }
+
+            renderDashboard(); renderManageData(); renderItemsTable(); renderActivityTable(); 
+            renderProfitTable(); renderKasTable(); renderStockTab();
+            
+            const select = document.getElementById('manage-filter-kelas');
+            if(select) {
+                const classes = [...new Set(studentsData.map(s => s.kelas).filter(k => k && k !== "-"))].sort();
+                select.innerHTML = '<option value="">Semua Kelas</option>';
+                classes.forEach(c => select.innerHTML += `<option value="${c}">${c}</option>`);
+            }
+        }
+
+        window.triggerSync = async function() {
+            const btn = document.getElementById('btn-sync'); btn.innerHTML = "Memproses (Mohon Tunggu)..."; btn.disabled = true;
+            try {
+                const res = await fetch(GAS_API_URL, { redirect: 'follow' });
+                const data = await res.json();
+                initApp(data);
+                btn.innerHTML = '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg> Perbaiki Data Lama (Klik!)'; 
+                btn.disabled = false; 
+                showToast("Sistem tersinkronisasi penuh!");
+            } catch (err) {
+                btn.innerHTML = "Gagal (Coba Lagi)"; btn.disabled = false; showToast(err.message, true);
+            }
+        }
+
+        window.switchTab = function(tabId) {
+            const protectedTabs = ['items', 'profit', 'kas'];
+            if (protectedTabs.includes(tabId) && !isAuthAdmin) {
+                pendingTabName = tabId; 
+                const modal = document.getElementById('auth-modal');
+                if(modal) modal.classList.add('show');
+                setTimeout(() => { const pwd = document.getElementById('auth-password'); if(pwd) pwd.focus(); }, 100); 
+                return;
+            }
+            ['overview', 'input', 'activity', 'manage', 'items', 'profit', 'kas', 'stock'].forEach(id => {
+                const v = document.getElementById(`view-${id}`);
+                const t = document.getElementById(`tab-${id}`);
+                if(v) v.classList.add('hidden');
+                if(t) t.classList.replace('active', 'text-gray-600');
+            });
+            const activeView = document.getElementById(`view-${tabId}`);
+            const activeTab = document.getElementById(`tab-${tabId}`);
+            if(activeView) activeView.classList.remove('hidden');
+            if(activeTab) activeTab.classList.replace('text-gray-600', 'active');
+        }
+
+        window.closeAuthModal = function() { 
+            const m = document.getElementById('auth-modal'); if(m) m.classList.remove('show'); 
+            const p = document.getElementById('auth-password'); if(p) p.value = ''; 
+        }
+        window.checkAuth = function() {
+            const p = document.getElementById('auth-password');
+            if (p && p.value === ADMIN_PASSWORD) {
+                isAuthAdmin = true; closeAuthModal(); showToast("Akses Terbuka!");
+                document.querySelectorAll('.lock-icon').forEach(el => el.style.display = 'none'); 
+                switchTab(pendingTabName);
+            } else { 
+                showToast("Sandi Salah!", true); 
+                if(p) p.value = ''; 
+            }
+        }
+
+        window.switchTab = function(tabId) {
+// ... existing code ... -->
+            renderDashboard(); renderActivityTable(); renderManageData(); renderProfitTable();
+            clearSelectedStudent(true); btn.innerHTML = "Simpan Transaksi (Instan)"; btn.disabled = false; showToast("Berhasil Disimpan!");
+
+            callBackend('saveTransaction', [currentSiswa.id, currentSiswa.nama, nAtr, nInf, JSON.stringify(finalRincian), sBatik, sOr, date])
+                .then(res => { if(res.status === 'error') showToast("Gagal sync ke sheet: " + res.message, true); })
+                .catch(err => showToast("Koneksi terputus: " + err.message, true));
+        }
+
+        window.setActivityFilter = function(f, btn) { currentActivityFilter = f; document.querySelectorAll('.pill-filter').forEach(el => el.classList.remove('active')); btn.classList.add('active'); renderActivityTable(); }
+// ... existing code ... -->
+        window.submitKas = async function() {
+            const tgl = document.getElementById('kas-tanggal').value; const ket = document.getElementById('kas-keterangan').value; const jenis = document.getElementById('kas-jenis').value; const vendor = document.getElementById('kas-vendor').value; const nominal = Number(document.getElementById('kas-nominal').value);
+            if(!tgl || !ket || !nominal || nominal <= 0) return showToast("Lengkapi form Pengeluaran!", true);
+            const btn = document.getElementById('btn-submit-kas'); btn.innerHTML = "Menyimpan..."; btn.disabled = true;
+            try {
+                const res = await callBackend('saveKasPihak3', [tgl, ket, nominal, jenis, vendor]);
+                initApp(res); document.getElementById('kas-keterangan').value = ''; document.getElementById('kas-nominal').value = '';
+                showToast("Berhasil Disimpan!");
+            } catch (err) { showToast(err.message, true); }
+            btn.innerHTML = "Simpan Pengeluaran"; btn.disabled = false;
+        }
+
+        function renderKasTable() {
+// ... existing code ... -->
+        window.submitStock = async function() {
+            let date = document.getElementById('stock-tanggal').value; let checkboxes = document.querySelectorAll('.stock-item-checkbox:checked:not(:disabled)'); let selectedItems = Array.from(checkboxes).map(cb => cb.value);
+            if(selectedItems.length === 0) return showToast("Centang minimal 1 barang!", true);
+            const btn = document.getElementById('btn-submit-stock'); btn.innerHTML = "Menyimpan..."; btn.disabled = true;
+            try {
+                const res = await callBackend('saveDistribusi', [date, selectedStockStudent.id, selectedStockStudent.nama, JSON.stringify(selectedItems)]);
+                initApp(res); clearStockStudent(); showToast("Berhasil Didistribusi!");
+            } catch (err) { showToast(err.message, true); }
+            btn.innerHTML = "Simpan Distribusi Data"; btn.disabled = false;
+        }
+        window.deleteStock = function(id) { document.getElementById('delete-hidden-id').value = id + "_STOCK"; document.getElementById('delete-modal').classList.add('show'); document.getElementById('delete-btn-text').innerText = "Hapus Riwayat Ambil"; }
+        
+        window.submitStokMasuk = async function() {
+            const t = document.getElementById('stok-masuk-tanggal').value, i = document.getElementById('stok-masuk-item').value, j = document.getElementById('stok-masuk-jumlah').value, k = document.getElementById('stok-masuk-ket').value;
+            if(!t || !j) return showToast("Lengkapi form stok!", true);
+            const btn = document.getElementById('btn-submit-stok-masuk'); btn.innerHTML = "Menyimpan..."; btn.disabled = true;
+            try {
+                const res = await callBackend('saveStokMasuk', [t, i, j, k]);
+                initApp(res); document.getElementById('stok-masuk-jumlah').value = ''; document.getElementById('stok-masuk-ket').value = '';
+                showToast("Stok Masuk Gudang!");
+            } catch (err) { showToast(err.message, true); }
+            btn.innerHTML = "Simpan Stok Masuk"; btn.disabled = false;
+        }
+        window.deleteStokMasuk = function(id) { document.getElementById('delete-hidden-id').value = id + "_STOKMASUK"; document.getElementById('delete-modal').classList.add('show'); document.getElementById('delete-btn-text').innerText = "Hapus Stok Masuk"; }
+
+        function renderStockTab() {
+// ... existing code ... -->
+        window.openDeleteModal = function(id) { document.getElementById('delete-hidden-id').value = id; document.getElementById('delete-modal').classList.add('show'); document.getElementById('delete-btn-text').innerText = "Ya, Hapus"; }
+        window.closeDeleteModal = function() { document.getElementById('delete-modal').classList.remove('show'); }
+        window.confirmDeleteData = async function() { 
+            const btn = document.getElementById('delete-btn-text'); btn.innerText = "Memproses..."; const val = document.getElementById('delete-hidden-id').value; 
+            try {
+                let res;
+                if(val.endsWith("_STOCK")) { res = await callBackend('deleteDistribusi', [val.replace("_STOCK","")]); showToast("Riwayat Dihapus!"); } 
+                else if(val.endsWith("_STOKMASUK")) { res = await callBackend('deleteStokMasuk', [val.replace("_STOKMASUK","")]); showToast("Stok Dihapus!"); } 
+                else { res = await callBackend('deleteData', [val]); showToast("Terhapus Permanen!"); }
+                initApp(res); closeDeleteModal();
+            } catch (err) { showToast(err.message, true); }
+            btn.innerText = "Ya, Hapus";
+        }
+
+        window.openEditKasModal = function(k) { document.getElementById('edit-kas-id').value = k.id; let tglFormat = ""; let tglObj = parseCustomDate(k.tanggal); if(!isNaN(tglObj)) tglFormat = tglObj.toISOString().split('T')[0]; document.getElementById('edit-kas-tanggal').value = tglFormat; document.getElementById('edit-kas-keterangan').value = k.keterangan; document.getElementById('edit-kas-jenis').value = k.jenis; document.getElementById('edit-kas-vendor').value = k.vendor || "Umum"; document.getElementById('edit-kas-nominal').value = k.nominal; document.getElementById('edit-kas-modal').classList.add('show'); }
+        window.closeEditKasModal = function() { document.getElementById('edit-kas-modal').classList.remove('show'); }
+        window.saveEditKasData = async function() { 
+            const btn = document.getElementById('edit-kas-btn-text'); btn.innerText = "Memproses..."; 
+            const id = document.getElementById('edit-kas-id').value; const tgl = document.getElementById('edit-kas-tanggal').value; const ket = document.getElementById('edit-kas-keterangan').value; const jenis = document.getElementById('edit-kas-jenis').value; const vendor = document.getElementById('edit-kas-vendor').value; const nominal = document.getElementById('edit-kas-nominal').value; 
+            try {
+                const res = await callBackend('updateKasData', [id, tgl, ket, nominal, jenis, vendor]);
+                initApp(res); closeEditKasModal(); showToast("Kas Berhasil Diedit!");
+            } catch (err) { showToast(err.message, true); }
+            btn.innerText = "Simpan Perubahan";
+        }
+        
+        window.openDeleteKasModal = function(id) { document.getElementById('delete-kas-hidden-id').value = id; document.getElementById('delete-kas-modal').classList.add('show'); }
+        window.closeDeleteKasModal = function() { document.getElementById('delete-kas-modal').classList.remove('show'); }
+        window.confirmDeleteKasData = async function() { 
+            const btn = document.getElementById('delete-kas-btn-text'); btn.innerText = "Memproses..."; const id = document.getElementById('delete-kas-hidden-id').value; 
+            try {
+                const res = await callBackend('deleteKasData', [id]);
+                initApp(res); closeDeleteKasModal(); showToast("Pengeluaran Dibatalkan!");
+            } catch (err) { showToast(err.message, true); }
+            btn.innerText = "Ya, Hapus";
+        }
+    </script>
+</body>
+</html>
